@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: golden-path-app-html
+  labels:
+    app: golden-path-app
+    owner: platform
+data:
+  index.html: |
+    <!doctype html>
+    <html>
+      <head><title>golden-path-app</title></head>
+      <body style="font-family:sans-serif;text-align:center;padding-top:4rem">
+        <h1>golden-path-app</h1>
+        <p>Deployed via the GitOps golden path.</p>
+      </body>
+    </html>

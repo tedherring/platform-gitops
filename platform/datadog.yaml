@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: datadog
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://helm.datadoghq.com
+    chart: datadog
+    targetRevision: 3.134.0
+    helm:
+      releaseName: datadog
+      values: |
+        datadog:
+          apiKeyExistingSecret: datadog-secret
+          apiKeyExistingSecretKey: api-key
+          site: datadoghq.com
+          logs:
+            enabled: true
+          apm:
+            portEnabled: true
+        clusterAgent:
+          enabled: true
+          metricsProvider:
+            enabled: true
+        agents:
+          enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: datadog
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

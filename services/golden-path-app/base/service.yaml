@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: golden-path-app
+  labels:
+    app: golden-path-app
+    owner: platform
+spec:
+  selector:
+    app: golden-path-app
+  ports:
+    - port: 80
+      targetPort: 80

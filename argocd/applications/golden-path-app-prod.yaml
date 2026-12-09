@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: golden-path-app-prod
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: REPLACE_WITH_GIT_REMOTE
+    targetRevision: HEAD
+    path: services/golden-path-app/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: golden-path-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
