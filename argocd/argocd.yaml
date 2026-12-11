@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  # Uses the `default` project: the install manifest contains cluster-scoped
+  # resources (CRDs, ClusterRoles) that the `platform` project's whitelist
+  # does not cover.
+  project: default
+  source:
+    repoURL: https://github.com/tedherring/platform-gitops.git
+    targetRevision: HEAD
+    path: bootstrap/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      # prune MUST stay false: the install manifest does not contain
+      # argocd-secret, repo credentials, or other runtime secrets — pruning
+      # would delete them and break Argo CD.
+      prune: false
+      selfHeal: true
