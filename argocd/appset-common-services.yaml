@@ -20,6 +20,7 @@ spec:
     spec:
       project: default
       sources:
+        {{- if .srcRepoURL }}
         - repoURL: '{{.srcRepoURL}}'
           chart: '{{.srcChart}}'
           targetRevision: '{{.srcTargetRevision}}'
@@ -32,6 +33,14 @@ spec:
         # $values resolves to the repo root.
         - repoURL: https://github.com/tedherring/apps-gitops.git
           ref: values
+        {{- else }}
+        # No helm source: deploy the overlay directory as plain manifests
+        # (kustomize). Used when the chart can't be pulled as a helm repo,
+        # e.g. OCI registries requiring credentials.
+        - repoURL: https://github.com/tedherring/apps-gitops.git
+          targetRevision: HEAD
+          path: '{{.path.path}}'
+        {{- end }}
       destination:
         # config.json's "cluster" field picks the target: "platform" is the
         # cluster Argo runs on; anything else is a k3d-<name>-serverlb URL.
