@@ -64,6 +64,22 @@ If the PVC is deleted, Vault re-inits from scratch — old keys are useless.
 UI: `kubectl -n vault port-forward svc/vault 8200:8200` → https://localhost:8200,
 log in with the root token.
 
+## Vault configuration (engines, policies, auth roles)
+
+Managed by Terraform in `infrastructure/vault/` — not by Argo CD, because
+Vault has no operator/CRDs for its internal config. Requires the port-forward
+above and the root token:
+
+```bash
+cd infrastructure/vault
+VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform plan
+VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform apply
+```
+
+State is local and gitignored. If the KV mount already exists (manual enable),
+`terraform import vault_kv_secret_backend_v2.secret secret` first. Workload
+auth uses the AppRole role `hello-world` — never the root token.
+
 ## Cluster unreachable in Argo UI
 
 For k3d clusters registered via `k3d-<name>-serverlb`: if the cluster was
