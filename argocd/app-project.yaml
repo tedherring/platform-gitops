@@ -22,3 +22,5 @@ spec:
       kind: Deployment
     - group: ""
       kind: Service
+    - group: "secrets.hashicorp.com"
+      kind: "*"
