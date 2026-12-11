@@ -20,7 +20,7 @@ Kubernetes later without re-architecting.
 
 ## Phase 1 — platform foundations
 
-On the platform cluster (`kind-gitops`, later k3d `platform`):
+On the platform cluster (`platform`):
 
 - [ ] Grafana + Prometheus (kube-prometheus-stack or Grafana Alloy/Agent stack)
 - [ ] Vault — dev mode with Raft integrated storage; KV v2 secrets engine demo
@@ -45,8 +45,10 @@ On the platform cluster (`kind-gitops`, later k3d `platform`):
 
 ## Infrastructure track
 
-- [ ] Migrate kind clusters → k3d multi-node clusters (`platform`, `apps`)
-- [ ] Re-register clusters in Argo CD; update `cluster/` configs and docs
+- [x] Migrate kind clusters → k3d clusters (`platform`, `apps`) — configs in
+  `cluster/k3d/`, separate docker networks bridged via serverlb
+- [ ] Reinstall Argo CD on `platform`, re-register `apps` cluster, update
+  `destination.server` values
 - [ ] Later (optional): k3s on a cheap VPS for always-on availability and
   public reachability (real domain + Let's Encrypt)
 

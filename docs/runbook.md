@@ -46,17 +46,21 @@ kubectl -n argocd logs deploy/<name> --previous --tail=50
 
 ## Cluster unreachable in Argo UI
 
-For kind clusters registered by container IP: recreate changed the IP —
-regenerate the kubeconfig (`kind get kubeconfig --name <cluster>`), rewrite the
-server to the new `docker inspect` IP, and re-apply the cluster secret.
+For k3d clusters registered via `k3d-<name>-serverlb`: if the cluster was
+recreated, the load balancer container is new — re-run
+`docker network connect k3d-platform k3d-<name>-serverlb`, regenerate the
+kubeconfig (`k3d kubeconfig write <name>`), rewrite the server to the new
+serverlb hostname, and re-apply the cluster secret.
 
-## Rebuild kind-gitops from scratch
+## Rebuild the platform cluster from scratch
 
 ```bash
-kind delete cluster --name gitops
-kind create cluster --name gitops --config cluster/kind-config.yaml
-kubectl apply -n argocd -f bootstrap/argocd/install.yaml   # use --server-side if CRD errors appear
+k3d cluster delete platform
+k3d cluster create --config cluster/k3d/platform.yaml
+docker network connect k3d-platform k3d-apps-serverlb   # if apps exists
+k3d kubeconfig write platform --output ~/.kube/local-cluster-0.kubeconfig
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply -n argocd -f bootstrap/argocd/install.yaml   # use --server-side if CRD errors appear
 ```
 
 Then re-add: repo credentials (UI/CLI), `bootstrap/root-app.yaml`, and the
-`kind-apps` cluster secret. Everything else flows from git.
+`apps` cluster secret. Everything else flows from git.

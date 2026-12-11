@@ -23,7 +23,7 @@ automatically — the cluster always converges to git.
 
 1. Create `apps-gitops/<app-name>/` with manifests (Deployment, Service, etc.).
 2. Add `argocd/<app-name>.yaml` in `platform-gitops` — an `Application`
-   pointing at the apps repo, path `<app-name>`, destination `kind-apps`.
+   pointing at the apps repo, path `<app-name>`, destination `apps`.
 3. Commit and push both repos. `gitops-root` picks up the new Application
    automatically.
 

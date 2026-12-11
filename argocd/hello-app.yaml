@@ -10,7 +10,7 @@ spec:
     targetRevision: HEAD
     path: hello
   destination:
-    server: https://172.18.0.5:6443
+    server: https://k3d-apps-serverlb:6443
     namespace: hello
   syncPolicy:
     automated:

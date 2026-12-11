@@ -7,7 +7,7 @@ Argo CD instance.
 
 ```
                         ┌─────────────────────────────────────┐
-                        │         kind-gitops cluster         │
+                        │          platform cluster          │
                         │   (platform / control-plane)        │
                         │                                     │
                         │   Argo CD ── gitops-root (app-of-   │
@@ -17,7 +17,7 @@ Argo CD instance.
         ┌──────────────────────────────┼──────────────────────────────┐
         │                              │                              │
         ▼                              ▼                              ▼
- platform-gitops              apps-gitops                     kind-apps cluster
+ platform-gitops              apps-gitops                      apps cluster
  (registrations,              (workload manifests)           (workloads)
   bootstrap, projects)
 ```
@@ -31,10 +31,10 @@ Argo CD instance.
 
 ## Clusters
 
-| Cluster | Kind config | Purpose |
-| ------- | ----------- | ------- |
-| `kind-gitops` | `cluster/kind-config.yaml` | Hosts Argo CD and platform services |
-| `kind-apps` | (default kind config) | Hosts application workloads |
+| Cluster | k3d config | Purpose |
+| ------- | ---------- | ------- |
+| `platform` | `cluster/k3d/platform.yaml` | Hosts Argo CD and platform services |
+| `apps` | `cluster/k3d/apps.yaml` | Hosts application workloads |
 
 Argo CD treats remote clusters as plain `destination.server` values — the same
 `Application` manifests work unchanged against EKS, GKE, or any conformant
@@ -49,12 +49,12 @@ cluster. Only the cluster registration differs.
    (`bootstrap/argocd/install.yaml`, vendored and version-pinned). Automated
    sync with `prune: false` so runtime secrets are never deleted.
 3. **`argocd/hello-app.yaml`** — workload app. Sources manifests from the
-   *separate* `apps-gitops` repo and deploys them to `kind-apps`.
+   *separate* `apps-gitops` repo and deploys them to the `apps` cluster.
 
 ## Secrets and credentials
 
 - Git repository credentials are Argo CD `Secret` objects created via the UI
   or `argocd repo add` — never committed to git.
-- The `kind-apps` cluster registration (`cluster-kind-apps` secret) contains
-  client certificates and lives only in the cluster, generated from
-  `kind get kubeconfig`.
+- The `apps` cluster registration (cluster secret in the `argocd` namespace)
+  contains client certificates and lives only in the cluster, generated from
+  the apps kubeconfig with its server rewritten to `k3d-apps-serverlb`.
