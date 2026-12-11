@@ -93,11 +93,6 @@ port is the service port (8200), reachable from other clusters only after the
 `-e/--env` flag — pass env via `env` inside the container:
 `kubectl exec vault-0 -- env VAULT_TOKEN="$VAULT_TOKEN" vault ...`.
 
-AppRole login returns `client_token` under `auth`, not `data` —
-`vault write -field=client_token` fails; parse `-format=json` output instead.
-Generate a secret_id with `vault write -force -field=secret_id
-auth/approle/role/<role>/secret-id`.
-
 ## Injecting secrets into workloads (vault-secrets-webhook)
 
 bank-vaults `vault-secrets-webhook` runs on the **apps** cluster (common-service
