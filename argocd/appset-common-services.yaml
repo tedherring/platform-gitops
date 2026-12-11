@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: common-services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/tedherring/apps-gitops.git
+        revision: HEAD
+        files:
+          # One Application per service/cluster config. config.json declares
+          # the helm source; values come from base/ + this overlay via $values.
+          - path: apps/common-services/*/overlays/*/config.json
+  template:
+    metadata:
+      name: '{{index .path.segments 2}}-{{.path.basename}}'
+    spec:
+      project: default
+      sources:
+        - repoURL: '{{.srcRepoURL}}'
+          chart: '{{.srcChart}}'
+          targetRevision: '{{.srcTargetRevision}}'
+          helm:
+            releaseName: '{{.releaseName}}'
+            valueFiles:
+              - '$values/base/values.yaml'
+              - '$values/overlays/{{.path.basename}}/values.yaml'
+        - repoURL: https://github.com/tedherring/apps-gitops.git
+          path: '{{index .path.segments 0}}/{{index .path.segments 1}}/{{index .path.segments 2}}'
+          ref: values
+      destination:
+        # Common services run on the platform cluster itself.
+        server: https://kubernetes.default.svc
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

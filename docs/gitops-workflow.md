@@ -21,11 +21,17 @@ automatically — the cluster always converges to git.
 
 ## Adding a new workload
 
-1. Create `apps-gitops/<app-name>/` with manifests (Deployment, Service, etc.).
-2. Add `argocd/<app-name>.yaml` in `platform-gitops` — an `Application`
-   pointing at the apps repo, path `<app-name>`, destination `apps`.
-3. Commit and push both repos. `gitops-root` picks up the new Application
-   automatically.
+1. Create `apps-gitops/apps/applications/<app-name>/base/` with kustomize
+   manifests, and `overlays/<cluster>/` for each target cluster.
+2. Push. The `workloads` ApplicationSet detects the new overlay and generates
+   an Application automatically — cluster comes from the overlay directory
+   name (`k3d-<name>-serverlb`), namespace from the app directory name.
+
+Platform services go under `apps-gitops/apps/common-services/<svc>/` instead:
+`base/values.yaml` for shared helm values and
+`overlays/<cluster>/{config.json,values.yaml}` where `config.json` declares
+the helm source. The `common-services` ApplicationSet deploys these to the
+platform cluster (`kubernetes.default.svc`).
 
 ## AppProjects
 

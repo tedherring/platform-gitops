@@ -10,9 +10,9 @@ spec:
     - https://github.com/tedherring/apps-gitops.git
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: hello
+      namespace: hello-world
     - server: https://k3d-apps-serverlb:6443
-      namespace: hello
+      namespace: hello-world
   # Namespace is cluster-scoped, so it needs the cluster whitelist.
   clusterResourceWhitelist:
     - group: ""

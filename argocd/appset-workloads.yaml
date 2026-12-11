@@ -1,0 +1,34 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: workloads
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/tedherring/apps-gitops.git
+        revision: HEAD
+        directories:
+          # One Application per app/cluster overlay. The overlay directory
+          # name is the target cluster: overlays/apps -> k3d-apps-serverlb.
+          - path: apps/applications/*/overlays/*
+  template:
+    metadata:
+      name: '{{index .path.segments 2}}-{{.path.basename}}'
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/tedherring/apps-gitops.git
+        targetRevision: HEAD
+        path: '{{.path.path}}'
+      destination:
+        server: 'https://k3d-{{.path.basename}}-serverlb:6443'
+        namespace: '{{index .path.segments 2}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
