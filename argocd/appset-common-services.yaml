@@ -12,35 +12,13 @@ spec:
         revision: HEAD
         files:
           # One Application per service/cluster config. config.json declares
-          # the helm source; values come from base/ + this overlay via $values.
+          # the deployable; values come from base/ + this overlay via $values.
           - path: apps/common-services/*/overlays/*/config.json
   template:
     metadata:
       name: '{{index .path.segments 2}}-{{.path.basename}}'
     spec:
       project: default
-      sources:
-        {{- if .srcRepoURL }}
-        - repoURL: '{{.srcRepoURL}}'
-          chart: '{{.srcChart}}'
-          targetRevision: '{{.srcTargetRevision}}'
-          helm:
-            releaseName: '{{.releaseName}}'
-            valueFiles:
-              - '$values/apps/common-services/{{index .path.segments 2}}/base/values.yaml'
-              - '$values/apps/common-services/{{index .path.segments 2}}/overlays/{{.path.basename}}/values.yaml'
-        # No `path`: the repo is used solely as a $values source, and
-        # $values resolves to the repo root.
-        - repoURL: https://github.com/tedherring/apps-gitops.git
-          ref: values
-        {{- else }}
-        # No helm source: deploy the overlay directory as plain manifests
-        # (kustomize). Used when the chart can't be pulled as a helm repo,
-        # e.g. OCI registries requiring credentials.
-        - repoURL: https://github.com/tedherring/apps-gitops.git
-          targetRevision: HEAD
-          path: '{{.path.path}}'
-        {{- end }}
       destination:
         # config.json's "cluster" field picks the target: "platform" is the
         # cluster Argo runs on; anything else is a k3d-<name>-serverlb URL.
@@ -52,3 +30,30 @@ spec:
           selfHeal: true
         syncOptions:
           - CreateNamespace=true
+  # sources can't be templated inline (directives would break the YAML
+  # list), so they're injected via a JSON patch. config.json contract:
+  #   srcRepoURL set   -> helm chart + $values layering
+  #   srcRepoURL empty -> overlay dir deployed as kustomize manifests
+  templatePatch: |
+    {{- if .srcRepoURL }}
+    - op: add
+      path: /spec/sources
+      value:
+        - repoURL: '{{.srcRepoURL}}'
+          chart: '{{.srcChart}}'
+          targetRevision: '{{.srcTargetRevision}}'
+          helm:
+            releaseName: '{{.releaseName}}'
+            valueFiles:
+              - '$values/apps/common-services/{{index .path.segments 2}}/base/values.yaml'
+              - '$values/apps/common-services/{{index .path.segments 2}}/overlays/{{.path.basename}}/values.yaml'
+        - repoURL: https://github.com/tedherring/apps-gitops.git
+          ref: values
+    {{- else }}
+    - op: add
+      path: /spec/sources
+      value:
+        - repoURL: https://github.com/tedherring/apps-gitops.git
+          targetRevision: HEAD
+          path: '{{.path.path}}'
+    {{- end }}
