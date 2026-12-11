@@ -5,8 +5,8 @@ metadata:
   namespace: argocd
   annotations:
     # The applicationsets CRD exceeds kubectl's last-applied annotation
-    # size limit; server-side apply avoids that code path entirely.
-    argocd.argoproj.io/sync-options: ServerSideApply=true
+    # size limit; Replace does a full-object update instead of a patch.
+    argocd.argoproj.io/sync-options: Replace=true
 spec:
   # Uses the `default` project: the install manifest contains cluster-scoped
   # resources (CRDs, ClusterRoles) that the `platform` project's whitelist
