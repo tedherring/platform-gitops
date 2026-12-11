@@ -86,8 +86,22 @@ its TLS cert covers that name.
    ```
 
 3. Generate the cluster-registration Secret and apply it to `argocd` on the
-   platform cluster. Gotchas learned the hard way:
-   - `config` must be the kubeconfig rendered as **JSON**
-     (`kubectl config view --minify -o json`), stored as a plain string —
-     Kubernetes base64-encodes it; do not pre-encode.
-   - It contains client certificates — never commit it to git.
+   platform cluster. The `config` field is **not** a kubeconfig — it is a
+   Kubernetes REST client config JSON:
+
+   ```json
+   {
+     "tlsClientConfig": {
+       "insecure": false,
+       "caData": "<cluster certificate-authority-data>",
+       "certData": "<user client-certificate-data>",
+       "keyData": "<user client-key-data>"
+     }
+   }
+   ```
+
+   All three `*Data` values are copied verbatim (already base64) from the
+   kubeconfig's `clusters[].cluster` and `users[].user` fields. Do not embed a
+   full kubeconfig — Argo ignores it and TLS verification fails with
+   "certificate signed by unknown authority". The secret contains client
+   certificates — never commit it to git.
