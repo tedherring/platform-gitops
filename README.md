@@ -1,1 +1,1 @@
-# k8s-gitops
+# platform-gitops
