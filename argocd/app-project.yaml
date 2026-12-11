@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Workloads managed by the k8s-gitops repo
+  sourceRepos:
+    - https://github.com/tedherring/platform-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: hello
+  # Namespace is cluster-scoped, so it needs the cluster whitelist.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "apps"
+      kind: Deployment
+    - group: ""
+      kind: Service
