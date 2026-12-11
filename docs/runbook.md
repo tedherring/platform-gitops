@@ -59,7 +59,8 @@ k3d cluster delete platform
 k3d cluster create --config cluster/k3d/platform.yaml
 docker network connect k3d-platform k3d-apps-serverlb   # if apps exists
 k3d kubeconfig write platform --output ~/.kube/local-cluster-0.kubeconfig
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply -n argocd -f bootstrap/argocd/install.yaml   # use --server-side if CRD errors appear
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig create namespace argocd
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply --server-side --force-conflicts -n argocd -f bootstrap/argocd/install.yaml
 ```
 
 Then re-add: repo credentials (UI/CLI), `bootstrap/root-app.yaml`, and the
