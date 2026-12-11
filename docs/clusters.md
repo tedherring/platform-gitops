@@ -29,6 +29,22 @@ k3d kubeconfig write apps --output ~/.kube/local-cluster-1.kubeconfig
 > Note: `docker network connect` does not survive `k3d cluster delete apps` +
 > recreate — re-run it after recreating the apps cluster.
 
+### Pod-to-platform networking
+
+`k3d-apps-serverlb` only bridges the API path (Argo → apps). For apps pods to
+reach platform services (e.g. Vault's LoadBalancer IPs, which are the platform
+node container IPs on `k3d-platform`), the apps **node** containers must join
+the platform network too:
+
+```bash
+docker network connect k3d-platform k3d-apps-agent-0
+docker network connect k3d-platform k3d-apps-server-0
+```
+
+Caveat: both clusters use the same flannel pod CIDR (`10.42.0.0/16`), so
+pod IPs collide across clusters — only node-IP service access (LoadBalancer
+EXTERNAL-IPs) is safe. Also re-run these connects after recreating `apps`.
+
 ## platform (platform cluster)
 
 - **Config**: `cluster/k3d/platform.yaml` — 1 server + 1 agent

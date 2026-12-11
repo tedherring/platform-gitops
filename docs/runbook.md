@@ -80,6 +80,24 @@ State is local and gitignored. If the KV mount already exists (manual enable),
 `terraform import vault_kv_secret_backend_v2.secret secret` first. Workload
 auth uses the AppRole role `hello-world` — never the root token.
 
+### Reaching Vault from other clusters
+
+`server.service.type: LoadBalancer` in the vault chart applies to ALL its
+services (`vault`, `vault-active`, `vault-standby`) — they fight for the same
+hostPort and svclb pods stay Pending. The base values disable
+`active`/`standby`; keep them disabled.
+
+The LB EXTERNAL-IP is the platform node container IP (e.g. `172.19.0.3`),
+port is the service port (8200), reachable from other clusters only after the
+`docker network connect` steps in `docs/clusters.md`. `kubectl exec` has no
+`-e/--env` flag — pass env via `env` inside the container:
+`kubectl exec vault-0 -- env VAULT_TOKEN="$VAULT_TOKEN" vault ...`.
+
+AppRole login returns `client_token` under `auth`, not `data` —
+`vault write -field=client_token` fails; parse `-format=json` output instead.
+Generate a secret_id with `vault write -force -field=secret_id
+auth/approle/role/<role>/secret-id`.
+
 ## Cluster unreachable in Argo UI
 
 For k3d clusters registered via `k3d-<name>-serverlb`: if the cluster was
