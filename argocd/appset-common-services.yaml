@@ -26,10 +26,11 @@ spec:
           helm:
             releaseName: '{{.releaseName}}'
             valueFiles:
-              - '$values/base/values.yaml'
-              - '$values/overlays/{{.path.basename}}/values.yaml'
+              - '$values/apps/common-services/{{index .path.segments 2}}/base/values.yaml'
+              - '$values/apps/common-services/{{index .path.segments 2}}/overlays/{{.path.basename}}/values.yaml'
+        # No `path`: the repo is used solely as a $values source, and
+        # $values resolves to the repo root.
         - repoURL: https://github.com/tedherring/apps-gitops.git
-          path: '{{index .path.segments 0}}/{{index .path.segments 1}}/{{index .path.segments 2}}'
           ref: values
       destination:
         # Common services run on the platform cluster itself.
