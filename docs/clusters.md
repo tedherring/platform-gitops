@@ -63,11 +63,11 @@ kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n argocd get secret arg
 
 ## Registering apps with Argo CD
 
-k3d kubeconfigs point at `127.0.0.1:<port>`, unreachable from inside the
+k3d kubeconfigs point at `https://0.0.0.0:<port>`, unreachable from inside the
 platform cluster. Instead of rewriting to a container IP (the kind approach),
 use the apps cluster's load-balancer hostname — `k3d-apps-serverlb` resolves
-on the shared docker network via the `docker network connect` step above, and
-its TLS cert covers that name.
+on the shared docker network via the `docker network connect` step above. Its
+TLS cert (the cluster's own `k3s-server-ca` cert) covers that name.
 
 1. Rewrite the server in a copy of the apps kubeconfig (k3d uses
    `https://0.0.0.0:<port>`, not `127.0.0.1`):
@@ -105,3 +105,18 @@ its TLS cert covers that name.
    full kubeconfig — Argo ignores it and TLS verification fails with
    "certificate signed by unknown authority". The secret contains client
    certificates — never commit it to git.
+
+   `argocd cluster add` cannot be used here: it creates the ServiceAccount
+   client-side (the serverlb hostname doesn't resolve on the Mac) and
+   validates server-side. Generate the Secret manually instead — convert the
+   kubeconfig YAML to JSON (ruby ships with macOS), then build the Secret:
+
+   ```bash
+   ruby -ryaml -rjson -e 'puts JSON.generate(YAML.load_file("/tmp/apps-argocd.kubeconfig"))' > /tmp/apps-argocd.json
+   ```
+
+   Then emit a Secret with `name: k3d-apps`, `server` from the kubeconfig,
+   labels `argocd.argoproj.io/secret-type: cluster` +
+   `argocd.argoproj.io/cluster-type: kubernetes`, and `config` set to the
+   `tlsClientConfig` JSON above (fields pulled from `clusters[0].cluster` and
+   `users[0].user` in `/tmp/apps-argocd.json`).

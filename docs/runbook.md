@@ -50,7 +50,12 @@ For k3d clusters registered via `k3d-<name>-serverlb`: if the cluster was
 recreated, the load balancer container is new — re-run
 `docker network connect k3d-platform k3d-<name>-serverlb`, regenerate the
 kubeconfig (`k3d kubeconfig write <name>`), rewrite the server to the new
-serverlb hostname, and re-apply the cluster secret.
+serverlb hostname, and re-apply the cluster secret (format details in
+`docs/clusters.md`).
+
+Gotchas: `kubectl config set-cluster` wipes sibling cluster fields (CA data,
+insecure flag) — edit the kubeconfig YAML directly instead. And the secret's
+`config` field is a REST client config, not a kubeconfig — see `clusters.md`.
 
 ## Rebuild the platform cluster from scratch
 
