@@ -36,9 +36,8 @@ spec:
   #   srcRepoURL empty -> overlay dir deployed as kustomize manifests
   templatePatch: |
     {{- if .srcRepoURL }}
-    - op: add
-      path: /spec/sources
-      value:
+    spec:
+      sources:
         - repoURL: '{{.srcRepoURL}}'
           chart: '{{.srcChart}}'
           targetRevision: '{{.srcTargetRevision}}'
@@ -50,9 +49,8 @@ spec:
         - repoURL: https://github.com/tedherring/apps-gitops.git
           ref: values
     {{- else }}
-    - op: add
-      path: /spec/sources
-      value:
+    spec:
+      sources:
         - repoURL: https://github.com/tedherring/apps-gitops.git
           targetRevision: HEAD
           path: '{{.path.path}}'
