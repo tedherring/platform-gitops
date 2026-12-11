@@ -19,3 +19,4 @@ Workload manifests live in the separate `apps-gitops` repo.
 - [GitOps workflow](docs/gitops-workflow.md)
 - [Cluster inventory](docs/clusters.md)
 - [Runbook](docs/runbook.md)
+- [Roadmap](docs/roadmap.md)
