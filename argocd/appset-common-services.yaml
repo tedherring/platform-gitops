@@ -48,6 +48,10 @@ spec:
               - '$values/apps/common-services/{{index .path.segments 2}}/overlays/{{.path.basename}}/values.yaml'
         - repoURL: https://github.com/tedherring/apps-gitops.git
           ref: values
+        {{- if index . "extraManifests" }}
+        - repoURL: https://github.com/tedherring/apps-gitops.git
+          path: '{{.path.path}}/manifests'
+        {{- end }}
     {{- else }}
     spec:
       sources:
