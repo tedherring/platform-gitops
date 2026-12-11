@@ -47,7 +47,7 @@ On the platform cluster (`platform`):
 
 - [x] Migrate kind clusters → k3d clusters (`platform`, `apps`) — configs in
   `cluster/k3d/`, separate docker networks bridged via serverlb
-- [ ] Reinstall Argo CD on `platform`, re-register `apps` cluster, update
+- [x] Reinstall Argo CD on `platform`, re-register `apps` cluster, update
   `destination.server` values
 - [ ] Later (optional): k3s on a cheap VPS for always-on availability and
   public reachability (real domain + Let's Encrypt)

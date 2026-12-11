@@ -16,9 +16,12 @@ apps load balancer onto the platform network once after creating `apps`:
 docker network connect k3d-platform k3d-apps-serverlb
 ```
 
-Kubeconfigs are written per-cluster (not merged into `~/.kube/config`):
+Kubeconfigs are written per-cluster (not merged into `~/.kube/config`).
+`k3d kubeconfig write --output` **merges** into an existing file rather than
+overwriting — delete the target file first if it contains stale entries:
 
 ```bash
+rm ~/.kube/local-cluster-0.kubeconfig ~/.kube/local-cluster-1.kubeconfig
 k3d kubeconfig write platform --output ~/.kube/local-cluster-0.kubeconfig
 k3d kubeconfig write apps --output ~/.kube/local-cluster-1.kubeconfig
 ```
@@ -66,10 +69,11 @@ use the apps cluster's load-balancer hostname — `k3d-apps-serverlb` resolves
 on the shared docker network via the `docker network connect` step above, and
 its TLS cert covers that name.
 
-1. Rewrite the server in a copy of the apps kubeconfig:
+1. Rewrite the server in a copy of the apps kubeconfig (k3d uses
+   `https://0.0.0.0:<port>`, not `127.0.0.1`):
 
    ```bash
-   sed 's|https://127.0.0.1:[0-9]*|https://k3d-apps-serverlb:6443|' \
+   sed -E 's#server: https://(127\.0\.0\.1|0\.0\.0\.0):[0-9]+#server: https://k3d-apps-serverlb:6443#' \
      ~/.kube/local-cluster-1.kubeconfig > /tmp/apps-argocd.kubeconfig
    ```
 
@@ -82,4 +86,8 @@ its TLS cert covers that name.
    ```
 
 3. Generate the cluster-registration Secret and apply it to `argocd` on the
-   platform cluster. It contains client certificates — never commit it to git.
+   platform cluster. Gotchas learned the hard way:
+   - `config` must be the kubeconfig rendered as **JSON**
+     (`kubectl config view --minify -o json`), stored as a plain string —
+     Kubernetes base64-encodes it; do not pre-encode.
+   - It contains client certificates — never commit it to git.
