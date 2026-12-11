@@ -44,6 +44,26 @@ kubectl -n argocd logs deploy/<name> --tail=50
 kubectl -n argocd logs deploy/<name> --previous --tail=50
 ```
 
+## Vault is sealed after (re)install
+
+Raft mode requires manual init + unseal — it is not git-managed.
+
+```bash
+kubectl -n vault exec vault-0 -- vault operator init -key-shares=1 -key-threshold=1 | tee ~/vault-init-keys.txt
+```
+
+Save the unseal key and root token to a password manager, then delete the
+file. Unseal without echoing the key:
+
+```bash
+VAULT_KEY=$(awk '/Unseal Key 1:/{print $NF}' ~/vault-init-keys.txt)
+kubectl -n vault exec vault-0 -- vault operator unseal "$VAULT_KEY" </dev/null
+```
+
+If the PVC is deleted, Vault re-inits from scratch — old keys are useless.
+UI: `kubectl -n vault port-forward svc/vault 8200:8200` → https://localhost:8200,
+log in with the root token.
+
 ## Cluster unreachable in Argo UI
 
 For k3d clusters registered via `k3d-<name>-serverlb`: if the cluster was
