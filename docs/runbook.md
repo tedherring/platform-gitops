@@ -78,7 +78,7 @@ VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terr
 
 State is local and gitignored. If the KV mount already exists (manual enable),
 `terraform import vault_kv_secret_backend_v2.secret secret` first. Workload
-auth uses the AppRole role `hello-world` — never the root token.
+auth uses the kubernetes auth role `hello-world` — never the root token.
 
 ### Reaching Vault from other clusters
 
@@ -97,6 +97,41 @@ AppRole login returns `client_token` under `auth`, not `data` —
 `vault write -field=client_token` fails; parse `-format=json` output instead.
 Generate a secret_id with `vault write -force -field=secret_id
 auth/approle/role/<role>/secret-id`.
+
+## Injecting secrets into workloads (vault-secrets-webhook)
+
+bank-vaults `vault-secrets-webhook` runs on the **apps** cluster (common-service
+`vault-secrets-webhook`, manifests pre-rendered in
+`apps/common-services/vault-secrets-webhook/overlays/apps/webhook.yaml` — the
+OCI chart needs ghcr auth Argo doesn't have, so it ships as kustomize output;
+regenerate with `helm template` if upgrading). It mutates pods at creation:
+`vault-env` wraps the container command, fetches secrets from Vault at startup,
+sets env vars in-process, then execs the real command and flushes the token.
+
+Per-app contract (see `apps-gitops/.../hello-world/base/deployment.yaml`):
+
+```yaml
+annotations:
+  vault.security.banzaicloud.io/vault-addr: "http://<vault-LB-IP>:8200"
+  vault.security.banzaicloud.io/vault-role: "hello-world"   # kubernetes auth role
+  vault.security.banzaicloud.io/vault-path: "kubernetes"    # auth mount path
+env:
+  - name: GREETING
+    value: "vault:secret/data/apps/hello-world/config#greeting"
+```
+
+Gotchas:
+
+- `kubectl exec ... env` shows the raw `vault:...` reference — that IS the
+  resolved state from outside; `vault-env` resolves in-process. A pod that
+  can't auth/fetch crash-loops at startup — that is the failure signal.
+- No k8s Secret or `/vault/secrets` file is ever created; nothing plaintext
+  lands in etcd or the pod spec.
+- The webhook needs TLS: cert-manager runs on **both** clusters and issues its
+  `Certificate` in the `vault` namespace. Webhook pods must be healthy BEFORE
+  annotated workloads roll, or the API server rejects pod creation.
+- `vault-addr` is plaintext HTTP until Vault TLS is enabled (cert-manager
+  groundwork is in place for that).
 
 ## Cluster unreachable in Argo UI
 
