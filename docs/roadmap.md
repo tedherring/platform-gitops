@@ -23,9 +23,12 @@ Kubernetes later without re-architecting.
 On the platform cluster (`platform`):
 
 - [ ] Grafana + Prometheus (kube-prometheus-stack or Grafana Alloy/Agent stack)
-- [ ] Vault — dev mode with Raft integrated storage; KV v2 secrets engine demo
+- [x] Vault — Raft storage on platform, KV v2 + kubernetes auth managed by
+  Terraform (`infrastructure/vault/`); manual init/unseal (see runbook)
 - [ ] Harbor — registry with Trivy vulnerability scanning; ingress + TLS via cert-manager
-- [ ] cert-manager — private CA issuer for `*.local` names
+- [~] cert-manager — deployed on both clusters; `private-ca` ClusterIssuer +
+  `vault-tls` cert issued. Remaining: `*.local` DNS/hostnames for services,
+  Vault server TLS not yet enabled
 
 ## Phase 2 — identity and delivery
 
@@ -33,7 +36,9 @@ On the platform cluster (`platform`):
 - [ ] GitHub Actions self-hosted runner — runs on the Mac or in-cluster
 - [ ] CI pipeline: build app image → push to Harbor → bump tag in `apps-gitops`
 - [ ] Argo CD Image Updater (optional) — auto-deploy new image tags
-- [ ] Vault secrets injected into workloads (Vault Agent / Secrets Store CSI)
+- [x] Vault secrets injected into workloads — bank-vaults
+  `vault-secrets-webhook` on apps cluster; pods use `vault:` env refs +
+  pod annotations (no k8s Secrets, no sidecars)
 
 ## Phase 3 — the application
 
