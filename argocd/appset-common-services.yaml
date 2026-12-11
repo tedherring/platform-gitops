@@ -33,8 +33,9 @@ spec:
         - repoURL: https://github.com/tedherring/apps-gitops.git
           ref: values
       destination:
-        # Common services run on the platform cluster itself.
-        server: https://kubernetes.default.svc
+        # config.json's "cluster" field picks the target: "platform" is the
+        # cluster Argo runs on; anything else is a k3d-<name>-serverlb URL.
+        server: '{{if eq .cluster "platform"}}https://kubernetes.default.svc{{else}}https://k3d-{{.cluster}}-serverlb:6443{{end}}'
         namespace: '{{.namespace}}'
       syncPolicy:
         automated:
