@@ -6,17 +6,56 @@
 # cluster DNS name, which doesn't resolve on the Mac — so we go straight to
 # the HTTPS backend via IngressRoute (no Service annotation needed, unlike
 # the Vault Ingress which required serversscheme on the Service).
+#
+# Traefik gotchas baked in here:
+# - rootCAs secrets need a `ca.crt` or `tls.ca` key — `tls.crt` is NOT
+#   accepted, so argocd-server-ca below carries the self-signed serving
+#   cert (which is its own CA) under ca.crt.
+# - serversTransport references from an IngressRoute in the SAME namespace
+#   must be unqualified (`name@kubernetescrd`); the `ns-name@` form is only
+#   for cross-namespace and is rejected when crossnamespace is disallowed.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-server-ca
+  namespace: argocd
+type: Opaque
+stringData:
+  # Self-signed argocd-server serving cert == its own CA. Regenerate this
+  # if argocd-secret's tls.crt is ever rotated (rare — only on reinstall).
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIDYjCCAkqgAwIBAgIQR0LHJ/pE5JF2dH7xIDQbzTANBgkqhkiG9w0BAQsFADAS
+    MRAwDgYDVQQKEwdBcmdvIENEMB4XDTI2MTIxMTE2MjAzMloXDTI3MTIxMTE2MjAz
+    MlowEjEQMA4GA1UEChMHQXJnbyBDRDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCC
+    AQoCggEBAMG3QFkbTkBloy8klvzNSQ+MHcPFCaZFns8kef43ANqflLKnR7STpyp3
+    4dxSRo/o4hxtqBV2TIv96ZHwY8theYUKAqerKdrMMbKOHYFtX+Aoh2g14zfMNUcU
+    y64VAKPcDUuMHV1ts667DQIHO15gjVYGysmk2vPamwd8BFWfBycC6wuMoxmjv6ro
+    CyM6Avey6ok4pjggphE/C3dcEflsFrvlFwS5ZhikQfcUwjrXGsHl3qCjb07sOGYt
+    0vVdPw4m0EcUK1R4EMk8SisgX+YFMAYkdsx6pbgvGuWM8EYHMbgZW5mNm5v9Hi8G
+    4ffN4xYn+9zGAt4azzqO4Lo6exEeYCECAwEAAaOBszCBsDAOBgNVHQ8BAf8EBAMC
+    BaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEwDAYDVR0TAQH/BAIwADB7BgNVHREEdDBy
+    gglsb2NhbGhvc3SCDWFyZ29jZC1zZXJ2ZXKCFGFyZ29jZC1zZXJ2ZXIuYXJnb2Nk
+    ghhhcmdvY2Qtc2VydmVyLmFyZ29jZC5zdmOCJmFyZ29jZC1zZXJ2ZXIuYXJnb2Nk
+    LnN2Yy5jbHVzdGVyLmxvY2FsMA0GCSqGSIb3DQEBCwUAA4IBAQCvIRbpm7JILCXi
+    KNHeBteOdu+0DkAvJg7tCGCpqHyvhjG4Zqaa33vkOu3sIwm3wDjg3ZtErQDoEPw+
+    +qtiZ2Plmt5q7cR1UTiaXitqlrJIbsHSYaooGP0ZoPmoSgaNlWxj+aX7RRsOnEwa
+    upE5Mr46mTgrD+wJQz4qXmLza4HJk7X279PeSRioF3YjnBjRBsIK04R1je97IuwQ
+    xEjzzd3IOAGsWxjSK8wLgQ0s3R6WnsqZZ1x9guLL46wM1ts+VwttgrpUQT5mbV3d
+    2Wpha091pF5xFzSZByoBkkXvDS4BO1+Ffa5O2UGDNoteb9I+cEmPvKjZW3T3KrxG
+    ijZQmhaQ
+    -----END CERTIFICATE-----
+---
 apiVersion: traefik.io/v1alpha1
 kind: ServersTransport
 metadata:
   name: argocd-tls-transport
   namespace: argocd
 spec:
-  # SNI/serverName must match the serving cert's SAN; rootCAs trusts the
-  # self-signed cert itself (tls.crt in argocd-secret doubles as the CA).
+  # SNI/serverName must match the serving cert's SAN.
   serverName: argocd-server.argocd.svc
   rootCAs:
-    - secret: argocd-secret
+    - secret: argocd-server-ca
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -34,4 +73,4 @@ spec:
           namespace: argocd
           port: 443
           scheme: https
-          serversTransport: argocd-argocd-tls-transport@kubernetescrd
+          serversTransport: argocd-tls-transport@kubernetescrd
