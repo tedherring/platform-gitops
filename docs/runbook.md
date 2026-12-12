@@ -49,16 +49,18 @@ kubectl -n argocd logs deploy/<name> --previous --tail=50
 Raft mode requires manual init + unseal — it is not git-managed.
 
 ```bash
-kubectl -n vault exec vault-0 -- vault operator init -key-shares=1 -key-threshold=1 | tee ~/vault-init-keys.txt
+kubectl -n vault exec vault-0 -- env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator init -key-shares=1 -key-threshold=1
 ```
 
-Save the unseal key and root token to a password manager, then delete the
-file. Unseal without echoing the key:
+Save the unseal key and root token to the password manager, then unseal
+(paste the key at the prompt; TLS is on, so skip-verify + https addr):
 
 ```bash
-VAULT_KEY=$(awk '/Unseal Key 1:/{print $NF}' ~/vault-init-keys.txt)
-kubectl -n vault exec vault-0 -- vault operator unseal "$VAULT_KEY" </dev/null
+kubectl -n vault exec -it vault-0 -- env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator unseal
 ```
+
+For subsequent unseals (e.g. after pod restart), same command — key comes
+from the password manager.
 
 If the PVC is deleted, Vault re-inits from scratch — old keys are useless.
 UI: `kubectl -n vault port-forward svc/vault 8200:8200` → https://localhost:8200,
@@ -67,14 +69,20 @@ log in with the root token.
 ## Vault configuration (engines, policies, auth roles)
 
 Managed by Terraform in `infrastructure/vault/` — not by Argo CD, because
-Vault has no operator/CRDs for its internal config. Requires the port-forward
-above and the root token:
+Vault has no operator/CRDs for its internal config. Vault serves HTTPS on
+`vault.local` (cert issued by `private-ca`); for local CLI/Terraform access
+the easiest path is a port-forward plus a hosts entry:
 
 ```bash
-cd infrastructure/vault
-VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform plan
-VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform apply
+# /etc/hosts:  127.0.0.1 vault.local   (then port-forward below works with TLS)
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault port-forward svc/vault 8200:8200 &
+export VAULT_ADDR=https://vault.local:8200
+export VAULT_CACERT=~/pki/root-ca.crt
+export VAULT_TOKEN=<root token from password manager>
 ```
+
+Then `terraform plan`/`apply` in `infrastructure/vault/` picks up
+`VAULT_ADDR`/`VAULT_TOKEN`/`VAULT_CACERT` from the environment.
 
 State is local and gitignored. If the KV mount already exists (manual enable),
 `terraform import vault_kv_secret_backend_v2.secret secret` first. Workload
@@ -90,8 +98,9 @@ hostPort and svclb pods stay Pending. The base values disable
 The LB EXTERNAL-IP is the platform node container IP (e.g. `172.19.0.3`),
 port is the service port (8200), reachable from other clusters only after the
 `docker network connect` steps in `docs/clusters.md`. `kubectl exec` has no
-`-e/--env` flag — pass env via `env` inside the container:
-`kubectl exec vault-0 -- env VAULT_TOKEN="$VAULT_TOKEN" vault ...`.
+`-e/--env` flag — pass env via `env` inside the container. TLS is on, so
+in-pod CLI calls need skip-verify (cert is for `vault.local`, not localhost):
+`kubectl exec vault-0 -- env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN="$VAULT_TOKEN" vault ...`.
 
 ## Injecting secrets into workloads (vault-secrets-webhook)
 
@@ -107,12 +116,17 @@ Per-app contract (see `apps-gitops/.../hello-world/base/deployment.yaml`):
 
 ```yaml
 annotations:
-  vault.security.banzaicloud.io/vault-addr: "http://<vault-LB-IP>:8200"
+  vault.security.banzaicloud.io/vault-addr: "https://vault.local:8200"
   vault.security.banzaicloud.io/vault-role: "hello-world"   # kubernetes auth role
   vault.security.banzaicloud.io/vault-path: "kubernetes"    # auth mount path
+  vault.security.banzaicloud.io/vault-tls-secret: "vault-tls-ca"  # CA cert secret in pod ns
 env:
   - name: GREETING
     value: "vault:secret/data/apps/hello-world/config#greeting"
+spec:
+  hostAliases:                       # vault.local -> Vault LB IP (node container IP)
+    - ip: "172.19.0.3"
+      hostnames: ["vault.local"]
 ```
 
 Gotchas:
@@ -125,8 +139,23 @@ Gotchas:
 - The webhook needs TLS: cert-manager runs on **both** clusters and issues its
   `Certificate` in the `vault` namespace. Webhook pods must be healthy BEFORE
   annotated workloads roll, or the API server rejects pod creation.
-- `vault-addr` is plaintext HTTP until Vault TLS is enabled (cert-manager
-  groundwork is in place for that).
+- Vault serves HTTPS (`vault.local`, private-ca cert). `vault-tls-secret`
+  mounts a Secret containing `ca.crt` (the root CA — public cert, committed
+  per-app as `vault-ca-secret.yaml`) and sets `VAULT_CACERT` in the pod.
+- `hostAliases` maps `vault.local` to the Vault LB IP — it changes on cluster
+  recreate; update it with `vault-addr` (see full rebuild, step 7).
+
+### Vault TLS gotchas (chart 0.35.0)
+
+- With `server.ha.raft.enabled`, the listener config lives in
+  **`server.ha.raft.config`** — `server.ha.config` is silently ignored.
+- **`global.tlsDisable: false`** is required or probes/env/ports stay `http`.
+- TLS cert/key come from the `vault-tls` secret via `server.extraVolumes`
+  (mounted at `/vault/userconfig/vault-tls/`).
+- StatefulSet is `OnDelete`: config changes need `kubectl delete pod vault-0`,
+  and every restart **seals** Vault — unseal with the password-manager key
+  (`VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator
+  unseal`).
 
 ## Cluster unreachable in Argo UI
 
@@ -191,23 +220,27 @@ wiped). Wait for `vault-0` Running, then:
 
 ```bash
 kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault exec vault-0 -- \
-  vault operator init -key-shares=1 -key-threshold=1 | tee ~/vault-init-keys.txt
+  env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true \
+  vault operator init -key-shares=1 -key-threshold=1
 ```
 
-Save key + root token to the password manager, delete the file, unseal:
+Save key + root token to the password manager, then unseal (paste key at
+the prompt):
 
 ```bash
-VAULT_KEY=$(awk '/Unseal Key 1:/{print $NF}' ~/vault-init-keys.txt)
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault exec vault-0 -- \
-  vault operator unseal "$VAULT_KEY" </dev/null
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault exec -it vault-0 -- \
+  env VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator unseal
 ```
 
-Then rebuild config + seed the demo secret (root token via port-forward):
+Then rebuild config + seed the demo secret. Add `127.0.0.1 vault.local` to
+`/etc/hosts` first so TLS verification works through the port-forward:
 
 ```bash
 kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault port-forward svc/vault 8200:8200 &
+export VAULT_ADDR=https://vault.local:8200 VAULT_CACERT=~/pki/root-ca.crt
+export VAULT_TOKEN=<root token from password manager>
 cd infrastructure/vault
-VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform apply
+terraform apply
 vault kv put secret/apps/hello-world/config greeting=hello-from-vault
 ```
 
@@ -247,10 +280,10 @@ kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault \
   get svc vault -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
 ```
 
-Update `vault-addr` in
-`apps-gitops/apps/applications/hello-world/base/deployment.yaml`
-(`vault.security.banzaicloud.io/vault-addr`), commit, push — and update any
-`/etc/hosts` entries (`vault.local`, `*.lab` per `docs/local-access.md`).
+Update `vault-addr` AND the `hostAliases` IP in
+`apps-gitops/apps/applications/hello-world/base/deployment.yaml`, commit,
+push — and update any `/etc/hosts` entries (`vault.local`, `*.lab` per
+`docs/local-access.md`).
 
 ### 8. Let GitOps converge
 
