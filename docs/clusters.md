@@ -17,6 +17,8 @@ docker network connect k3d-platform k3d-apps-serverlb
 ```
 
 Kubeconfigs are written per-cluster (not merged into `~/.kube/config`).
+See `docs/local-access.md` for publishing Traefik to the Mac and reaching
+services at `*.lab` hostnames.
 `k3d kubeconfig write --output` **merges** into an existing file rather than
 overwriting — delete the target file first if it contains stale entries:
 

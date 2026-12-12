@@ -8,3 +8,13 @@ options:
   kubeconfig:
     updateDefaultKubeconfig: false
     switchCurrentContext: false
+ports:
+  # Expose Traefik (the k3s ingress controller) on the Mac's :80/:443.
+  # serverlb proxies hostPort -> same port on server nodes -> kube-proxy
+  # -> traefik. See docs/local-access.md.
+  - port: 80:80
+    nodeFilters:
+      - loadbalancer
+  - port: 443:443
+    nodeFilters:
+      - loadbalancer
