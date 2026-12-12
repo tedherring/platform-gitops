@@ -17,6 +17,8 @@ spec:
       namespace: forum-miner
     - server: https://k3d-apps-serverlb:6443
       namespace: cityflavor
+    - server: https://k3d-apps-serverlb:6443
+      namespace: jobsearch
   # Namespace is cluster-scoped, so it needs the cluster whitelist.
   clusterResourceWhitelist:
     - group: ""
