@@ -63,8 +63,9 @@ For subsequent unseals (e.g. after pod restart), same command — key comes
 from the password manager.
 
 If the PVC is deleted, Vault re-inits from scratch — old keys are useless.
-UI: `kubectl -n vault port-forward svc/vault 8200:8200` → https://localhost:8200,
-log in with the root token.
+UI: http://vault.lab:8080/ui (Ingress on the platform cluster — see
+docs/local-access.md), or `kubectl -n vault port-forward svc/vault
+8200:8200` → https://localhost:8200. Log in with the root token.
 
 ## Vault configuration (engines, policies, auth roles)
 

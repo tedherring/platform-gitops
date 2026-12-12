@@ -28,7 +28,9 @@ On the platform cluster (`platform`):
 - [ ] Harbor — registry with Trivy vulnerability scanning; ingress + TLS via cert-manager
 - [x] cert-manager — both clusters; `private-ca` ClusterIssuer + `*.local`
   certs. Vault serves HTTPS on `vault.local`; workloads verify via
-  `vault-tls-secret` CA injection. Remaining: `*.lab` DNS/ingress hostnames
+  `vault-tls-secret` CA injection. `*.lab` DNS wildcard + Traefik ingresses
+  done for hello-world and Vault (see docs/local-access.md); remaining
+  services (Grafana, Harbor, Keycloak, Argo CD UI) still need ingresses
 
 ## Phase 2 — identity and delivery
 

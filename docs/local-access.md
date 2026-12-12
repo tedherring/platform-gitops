@@ -43,11 +43,13 @@ address=/lab/127.0.0.1
 ```bash
 sudo mkdir -p /etc/resolver
 echo "nameserver 127.0.0.1" | sudo tee /etc/resolver/lab
-brew services start dnsmasq
+sudo brew services start dnsmasq   # root required: binds privileged :53
 ```
 
-Verify: `dig +short hello.lab` → `127.0.0.1`. Every `*.lab` name now resolves;
-no per-host entries needed.
+Verify: `dscacheutil -q host -a name hello.lab` → `ip_address: 127.0.0.1`
+(`dig` bypasses `/etc/resolver` — it reads `/etc/resolv.conf` directly, so
+`dig @127.0.0.1 hello.lab` tests dnsmasq but `dig hello.lab` tests nothing).
+Every `*.lab` name now resolves; no per-host entries needed.
 
 > `.local` was avoided deliberately: macOS/Bonjour owns it for mDNS and it
 > conflicts with dnsmasq. `lab` is clean. The cert-manager `*.local` plan in
@@ -84,15 +86,36 @@ ingresses on the **platform** cluster — they'll be reachable at
 
 Notes:
 
-- Argo CD's own UI is `argocd-server` (ClusterIP, TLS :443 backend). Give it
-  an Ingress with `host: argocd.lab`; Traefik terminates HTTP on :80 and
-  proxies to the service — set
-  `nginx.ingress.kubernetes.io/backend-protocol: HTTPS`-style annotation or
-  use the argocd-server HTTP port if exposed.
-- Vault's UI is served by Vault itself on :8200 — an Ingress to
-  `svc/vault:8200` gives `http://vault.lab:8080/ui`.
+- Vault is already exposed: Ingress + `ServersTransport` in
+  `apps-gitops/apps/common-services/vault/overlays/platform/manifests/ingress.yaml`,
+  reachable at `http://vault.lab:8080/ui`.
 - `kubectl port-forward` still works and is still needed for things without
   an Ingress (e.g. `svc/argocd-server 8080:443` until it gets one).
+
+### HTTPS backends (Vault, Argo CD, anything with TLS on the pod)
+
+Several platform services serve HTTPS themselves with private-ca certs.
+Traefik → backend then needs three things, all demonstrated by the Vault
+setup:
+
+1. Scheme: Traefik auto-detects `https` when the **Service port is named
+   `https`**; otherwise set the `service.serversscheme` annotation.
+2. `service.*` annotations must live on the **Service**, not the Ingress —
+   the kubernetesingress provider ignores them on Ingress. If the Service is
+   Helm-managed (Vault), set them via chart values
+   (`server.service.annotations`); otherwise annotate the Service manifest.
+3. Backend cert verification: private-ca certs aren't in Traefik's trust
+   store and have no IP SANs, so add a `ServersTransport` CRD
+   (`serverName: <cert-SAN>`, `rootCAs: [{secret: <secret-with-ca.crt>}]`)
+   and reference it from the Service annotation as
+   `traefik.ingress.kubernetes.io/service.serverstransport:
+   <namespace>-<name>@kubernetescrd` — the reference MUST be
+   namespace-qualified (`vault-vault-tls-transport@kubernetescrd`) or
+   Traefik logs "servers transport not found".
+
+Argo CD's own UI (`argocd-server`, TLS :443 backend, cert for
+`argocd-server.argocd.svc`) is the next candidate — same pattern, pointing
+`serverName`/`rootCAs` at its serving cert.
 
 ## HTTPS (later)
 
