@@ -48,6 +48,34 @@ stringData:
     ijZQmhaQ
     -----END CERTIFICATE-----
 ---
+# Edge TLS: argocd-server sets Secure session cookies, so plain-HTTP
+# ingress can't hold a login (401 loop). Serve https://argocd.lab:8443 —
+# platform Traefik websecure is published on Mac :8443. The cert is issued
+# by private-ca for argocd.lab; browsers need the root CA trusted
+# (~/pki/root-ca.crt -> login Keychain) or they'll get a warning.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-edge-tls
+  namespace: argocd
+spec:
+  secretName: argocd-edge-tls
+  dnsNames:
+    - argocd.lab
+  issuerRef:
+    name: private-ca
+    kind: ClusterIssuer
+---
+# TLSStore "default" in the route's namespace is what IngressRoute tls:{} uses.
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: argocd
+spec:
+  defaultCertificate:
+    secretName: argocd-edge-tls
+---
 apiVersion: traefik.io/v1alpha1
 kind: ServersTransport
 metadata:
@@ -67,6 +95,8 @@ metadata:
 spec:
   entryPoints:
     - web
+    - websecure
+  tls: {}
   routes:
     - match: Host(`argocd.lab`)
       kind: Rule
