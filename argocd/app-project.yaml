@@ -29,4 +29,6 @@ spec:
     - group: "networking.k8s.io"
       kind: Ingress
     - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
       kind: Secret
