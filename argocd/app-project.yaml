@@ -13,6 +13,8 @@ spec:
       namespace: hello-world
     - server: https://k3d-apps-serverlb:6443
       namespace: hello-world
+    - server: https://k3d-apps-serverlb:6443
+      namespace: forum-miner
   # Namespace is cluster-scoped, so it needs the cluster whitelist.
   clusterResourceWhitelist:
     - group: ""
