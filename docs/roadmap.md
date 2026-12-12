@@ -26,9 +26,9 @@ On the platform cluster (`platform`):
 - [x] Vault — Raft storage on platform, KV v2 + kubernetes auth managed by
   Terraform (`infrastructure/vault/`); manual init/unseal (see runbook)
 - [ ] Harbor — registry with Trivy vulnerability scanning; ingress + TLS via cert-manager
-- [~] cert-manager — deployed on both clusters; `private-ca` ClusterIssuer +
-  `vault-tls` cert issued. Remaining: `*.local` DNS/hostnames for services,
-  Vault server TLS not yet enabled
+- [x] cert-manager — both clusters; `private-ca` ClusterIssuer + `*.local`
+  certs. Vault serves HTTPS on `vault.local`; workloads verify via
+  `vault-tls-secret` CA injection. Remaining: `*.lab` DNS/ingress hostnames
 
 ## Phase 2 — identity and delivery
 
