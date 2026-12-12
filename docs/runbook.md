@@ -141,16 +141,138 @@ Gotchas: `kubectl config set-cluster` wipes sibling cluster fields (CA data,
 insecure flag) — edit the kubeconfig YAML directly instead. And the secret's
 `config` field is a REST client config, not a kubeconfig — see `clusters.md`.
 
-## Rebuild the platform cluster from scratch
+## Full rebuild (both clusters)
+
+Order matters — Vault lives on platform, workloads on apps, and the bridges
+between them are manual. Recreating a cluster wipes its PVCs (Vault data,
+sealed state, all secrets) and breaks `docker network connect` links.
+
+### 1. Recreate clusters
 
 ```bash
-k3d cluster delete platform
+k3d cluster delete platform apps   # if they exist
 k3d cluster create --config cluster/k3d/platform.yaml
-docker network connect k3d-platform k3d-apps-serverlb   # if apps exists
-k3d kubeconfig write platform --output ~/.kube/local-cluster-0.kubeconfig
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig create namespace argocd
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply --server-side --force-conflicts -n argocd -f bootstrap/argocd/install.yaml
+k3d cluster create --config cluster/k3d/apps.yaml
 ```
 
-Then re-add: repo credentials (UI/CLI), `bootstrap/root-app.yaml`, and the
-`apps` cluster secret. Everything else flows from git.
+### 2. Bridge the docker networks (order: platform first is fine either way)
+
+```bash
+docker network connect k3d-platform k3d-apps-serverlb    # Argo → apps API
+docker network connect k3d-platform k3d-apps-agent-0     # apps pods → Vault LB IPs
+docker network connect k3d-platform k3d-apps-server-0
+```
+
+Node container names may differ if node counts change — check with
+`docker ps --filter name=k3d-apps`.
+
+### 3. Kubeconfigs + Argo CD bootstrap (platform)
+
+```bash
+rm -f ~/.kube/local-cluster-0.kubeconfig ~/.kube/local-cluster-1.kubeconfig
+k3d kubeconfig write platform --output ~/.kube/local-cluster-0.kubeconfig
+k3d kubeconfig write apps --output ~/.kube/local-cluster-1.kubeconfig
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig create namespace argocd
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply --server-side --force-conflicts -n argocd -f bootstrap/argocd/install.yaml
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply -f bootstrap/root-app.yaml
+```
+
+### 4. Re-register the apps cluster in Argo CD
+
+The cluster secret contains client certs — the apps cluster's CA is new after
+recreate, so regenerate it. Follow "Registering apps with Argo CD" in
+`docs/clusters.md` (kubeconfig server rewrite → `/tmp/apps-argocd.kubeconfig`
+→ REST client config JSON → Secret `k3d-apps` in `argocd` ns).
+
+### 5. Vault: init, unseal, config, secrets
+
+The helm release installs Vault but it starts **sealed with no keys** (PVC was
+wiped). Wait for `vault-0` Running, then:
+
+```bash
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault exec vault-0 -- \
+  vault operator init -key-shares=1 -key-threshold=1 | tee ~/vault-init-keys.txt
+```
+
+Save key + root token to the password manager, delete the file, unseal:
+
+```bash
+VAULT_KEY=$(awk '/Unseal Key 1:/{print $NF}' ~/vault-init-keys.txt)
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault exec vault-0 -- \
+  vault operator unseal "$VAULT_KEY" </dev/null
+```
+
+Then rebuild config + seed the demo secret (root token via port-forward):
+
+```bash
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault port-forward svc/vault 8200:8200 &
+cd infrastructure/vault
+VAULT_TOKEN=$(awk '/Initial Root Token:/{print $NF}' ~/vault-init-keys.txt) terraform apply
+vault kv put secret/apps/hello-world/config greeting=hello-from-vault
+```
+
+If terraform errors on resources it thinks exist (state is stale vs the fresh
+Vault), `terraform state rm <addr>` the offenders and re-apply — or
+`terraform apply -refresh-only` first.
+
+### 6. Private CA: recreate the root-ca secret
+
+The CA key is in the password manager, not git. Restore `root-ca.key` +
+`root-ca.crt` to `~/pki/`, then:
+
+```bash
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n cert-manager \
+  create secret tls root-ca --cert=~/pki/root-ca.crt --key=~/pki/root-ca.key
+```
+
+If the password-manager copy is lost, regenerate (new CA — all previously
+issued certs die with the old clusters anyway):
+
+```bash
+mkdir -p ~/pki && cd ~/pki
+openssl genrsa -out root-ca.key 4096
+openssl req -x509 -new -nodes -key root-ca.key -sha256 -days 3650 \
+  -subj "/CN=homelab-root-ca" -out root-ca.crt
+```
+
+Then re-run the `create secret tls` above and save the new key.
+
+### 7. Fix Vault's reachable address
+
+Vault's LoadBalancer EXTERNAL-IP is a platform **node container IP** — it
+changes on recreate. Find the new one:
+
+```bash
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n vault \
+  get svc vault -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+```
+
+Update `vault-addr` in
+`apps-gitops/apps/applications/hello-world/base/deployment.yaml`
+(`vault.security.banzaicloud.io/vault-addr`), commit, push — and update any
+`/etc/hosts` entries (`vault.local`, `*.lab` per `docs/local-access.md`).
+
+### 8. Let GitOps converge
+
+Everything else flows from git: `gitops-root` → appsets → cert-manager (both
+clusters), vault, webhook, hello-world. Verify:
+
+```bash
+kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig get applications -n argocd
+kubectl --kubeconfig ~/.kube/local-cluster-1.kubeconfig -n vault get pods
+kubectl --kubeconfig ~/.kube/local-cluster-1.kubeconfig -n hello-world get pods
+kubectl --kubeconfig ~/.kube/local-cluster-1.kubeconfig -n hello-world exec deploy/hello -- env | grep GREETING
+```
+
+Webhook-injected pods crash-loop until Vault is unsealed AND reachable AND the
+secret re-seeded — that ordering (steps 5 before 8 converging) is the usual
+rebuild failure.
+
+## Rebuild a single cluster
+
+For recreating just `platform` or just `apps` (not both), follow the relevant
+subset of "Full rebuild" above — but note the cross-cluster steps still apply:
+recreating `apps` requires re-running all three `docker network connect`
+commands AND re-registering the cluster secret in Argo (new CA). Recreating
+`platform` alone keeps apps registered but wipes Vault + the CA — redo steps
+5–7 of the full rebuild.
