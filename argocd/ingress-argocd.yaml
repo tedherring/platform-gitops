@@ -1,0 +1,37 @@
+# Exposes the Argo CD UI at http://argocd.lab:8080 (platform Traefik is
+# published on Mac :8080 — see docs/local-access.md).
+#
+# argocd-server serves HTTPS on :443 with a self-signed cert (O=Argo CD,
+# SANs include argocd-server.argocd.svc). Port 80 just 307-redirects to the
+# cluster DNS name, which doesn't resolve on the Mac — so we go straight to
+# the HTTPS backend via IngressRoute (no Service annotation needed, unlike
+# the Vault Ingress which required serversscheme on the Service).
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: argocd-tls-transport
+  namespace: argocd
+spec:
+  # SNI/serverName must match the serving cert's SAN; rootCAs trusts the
+  # self-signed cert itself (tls.crt in argocd-secret doubles as the CA).
+  serverName: argocd-server.argocd.svc
+  rootCAs:
+    - secret: argocd-secret
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`argocd.lab`)
+      kind: Rule
+      services:
+        - name: argocd-server
+          namespace: argocd
+          port: 443
+          scheme: https
+          serversTransport: argocd-argocd-tls-transport@kubernetescrd
