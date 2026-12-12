@@ -1,4 +1,4 @@
-# Exposes the Argo CD UI at http://argocd.lab:8080 (platform Traefik is
+# Exposes the Argo CD UI at https://argocd.platform.lab (platform Traefik is
 # published on Mac :8080 — see docs/local-access.md).
 #
 # argocd-server serves HTTPS on :443 with a self-signed cert (O=Argo CD,
@@ -49,9 +49,9 @@ stringData:
     -----END CERTIFICATE-----
 ---
 # Edge TLS: argocd-server sets Secure session cookies, so plain-HTTP
-# ingress can't hold a login (401 loop). Serve https://argocd.lab:8443 —
+# ingress can't hold a login (401 loop). Canonical URL is https://argocd.platform.lab via the apps-cluster edge; platform Traefik also still serves https://argocd.platform.lab:8443 directly —
 # platform Traefik websecure is published on Mac :8443. The cert is issued
-# by private-ca for argocd.lab; browsers need the root CA trusted
+# by private-ca for argocd.platform.lab; browsers need the root CA trusted
 # (~/pki/root-ca.crt -> login Keychain) or they'll get a warning.
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -61,7 +61,7 @@ metadata:
 spec:
   secretName: argocd-edge-tls
   dnsNames:
-    - argocd.lab
+    - argocd.platform.lab
   issuerRef:
     name: private-ca
     kind: ClusterIssuer
@@ -98,7 +98,7 @@ spec:
     - websecure
   tls: {}
   routes:
-    - match: Host(`argocd.lab`)
+    - match: Host(`argocd.platform.lab`)
       kind: Rule
       services:
         - name: argocd-server

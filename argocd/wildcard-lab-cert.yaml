@@ -1,0 +1,18 @@
+# Wildcard cert for the *.lab edge. Issued here on the platform cluster
+# (the only cluster with the private-ca ClusterIssuer), then the resulting
+# TLS secret is copied manually to the apps cluster — see
+# docs/local-access.md. The apps-cluster Traefik serves it for every
+# *.lab host; platform services are reached through the edge hop, so
+# this one cert covers <app>.apps.lab AND <app>.platform.lab.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard-lab-tls
+  namespace: argocd
+spec:
+  secretName: wildcard-lab-tls
+  dnsNames:
+    - "*.lab"
+  issuerRef:
+    name: private-ca
+    kind: ClusterIssuer
