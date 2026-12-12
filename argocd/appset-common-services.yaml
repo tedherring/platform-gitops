@@ -30,6 +30,10 @@ spec:
           selfHeal: true
         syncOptions:
           - CreateNamespace=true
+          # Required for charts shipping huge CRDs (kube-prometheus-stack):
+          # client-side apply stores the manifest in a last-applied
+          # annotation capped at 256KB.
+          - ServerSideApply=true
   # sources can't be templated inline (directives would break the YAML
   # list), so they're injected via a JSON patch. config.json contract:
   #   srcRepoURL set   -> helm chart + $values layering
