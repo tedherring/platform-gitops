@@ -1,5 +1,7 @@
-# Exposes the Argo CD UI at https://argocd.platform.lab (platform Traefik is
-# published on Mac :8080 — see docs/local-access.md).
+# Exposes the Argo CD UI at https://argocd.platform.lab via the
+# apps-cluster edge (see docs/local-access.md). Platform Traefik also
+# still serves it directly on Mac :8443 (websecure) — :8080/web is only
+# used for the edge hop, which is why there are two IngressRoutes below.
 #
 # argocd-server serves HTTPS on :443 with a self-signed cert (O=Argo CD,
 # SANs include argocd-server.argocd.svc). Port 80 just 307-redirects to the
@@ -90,11 +92,32 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
+  name: argocd-web
+  namespace: argocd
+spec:
+  # Plain-HTTP entrypoint: the apps-cluster edge forwards *.platform.lab
+  # here on :80. A route with tls:{} only binds websecure, so the edge hop
+  # needs this separate non-TLS route (backend is still HTTPS via
+  # serversTransport).
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`argocd.platform.lab`)
+      kind: Rule
+      services:
+        - name: argocd-server
+          namespace: argocd
+          port: 443
+          scheme: https
+          serversTransport: argocd-tls-transport
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
   name: argocd
   namespace: argocd
 spec:
   entryPoints:
-    - web
     - websecure
   tls: {}
   routes:
