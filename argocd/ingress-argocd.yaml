@@ -12,8 +12,10 @@
 #   accepted, so argocd-server-ca below carries the self-signed serving
 #   cert (which is its own CA) under ca.crt.
 # - serversTransport references from an IngressRoute in the SAME namespace
-#   must be unqualified (`name@kubernetescrd`); the `ns-name@` form is only
-#   for cross-namespace and is rejected when crossnamespace is disallowed.
+#   are the PLAIN name (`argocd-tls-transport`) — any `@kubernetescrd`
+#   suffix makes Traefik parse the value as a cross-namespace
+#   `namespace-name@` ref, which is rejected (crossnamespace disallowed).
+#   (Service annotations are the opposite: they REQUIRE `ns-name@kubernetescrd`.)
 apiVersion: v1
 kind: Secret
 metadata:
@@ -73,4 +75,4 @@ spec:
           namespace: argocd
           port: 443
           scheme: https
-          serversTransport: argocd-tls-transport@kubernetescrd
+          serversTransport: argocd-tls-transport
