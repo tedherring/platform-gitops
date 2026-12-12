@@ -286,6 +286,13 @@ Update `vault-addr` AND the `hostAliases` IP in
 push — and update any `/etc/hosts` entries (`vault.local`, `*.lab` per
 `docs/local-access.md`).
 
+The same IP-churn applies to the **edge proxy**: the platform Traefik
+LoadBalancer IP that `apps-gitops` `edge/platform-traefik.yaml` forwards
+to (`TCP:<ip>:80` in the socat args) changes on recreate. Get it with
+`kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n kube-system
+get svc traefik -o jsonpath='{.status.loadBalancer.ingress}'` and update
+the Deployment args.
+
 ### 8. Let GitOps converge
 
 Everything else flows from git: `gitops-root` → appsets → cert-manager (both
@@ -301,6 +308,26 @@ kubectl --kubeconfig ~/.kube/local-cluster-1.kubeconfig -n hello-world exec depl
 Webhook-injected pods crash-loop until Vault is unsealed AND reachable AND the
 secret re-seeded — that ordering (steps 5 before 8 converging) is the usual
 rebuild failure.
+
+### 9. Post-converge manual steps
+
+GitOps can't create these — they're secrets or excluded resource kinds:
+
+- **`grafana-admin`** secret in `monitoring` ns (platform) — recreate per
+  `apps-gitops/apps/common-services/monitoring/base/values.yaml` comment.
+- **`wildcard-lab-tls` copies** on the apps cluster — cert-manager reissues
+  the platform secret automatically, but the `edge` and `hello-world`
+  namespace copies must be re-applied (command in
+  `docs/local-access.md` → "The wildcard cert").
+- **kube-prometheus-stack CRDs**: several operator CRDs exceed the 256KB
+  `last-applied-configuration` annotation limit. `ServerSideApply=true`
+  is set on the common-services appset, but if the first sync still fails
+  with `metadata.annotations: Too long`, pre-apply the six large CRDs
+  manually (`kubectl apply --server-side --force-conflicts` against the
+  chart's `crds/` dir) and re-sync. Also: if the operator starts before
+  the CRDs exist it never watches for them — `kubectl -n monitoring
+  rollout restart deploy/monitoring-kube-prometheus-operator` after they
+  land.
 
 ## Rebuild a single cluster
 

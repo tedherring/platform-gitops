@@ -1,30 +1,46 @@
 # Local access — nice URLs for cluster UIs
 
 How to reach services running in the k3d clusters from a browser on the Mac
-using real hostnames like `hello.lab` / `vault.lab:8080`.
+using real hostnames: `https://<app>.<cluster>.lab` (e.g.
+`https://grafana.platform.lab`, `https://hello.apps.lab`).
 
-## How it works
+## Architecture — single edge
 
 ```
-browser → DNS (*.lab → 127.0.0.1) → host port → serverlb (nginx) →
-server node :same port → kube-proxy → Traefik → Ingress host rule → Service
+browser → DNS (*.lab → 127.0.0.1) → Mac :443 → apps-cluster Traefik
+    ├─ <app>.apps.lab      → Ingress → Service (same cluster)
+    └─ <app>.platform.lab  → edge IngressRoute → platform-traefik Service
+         → socat proxy pod → platform Traefik :80 → Ingress/IngressRoute
+           → Service → pod (HTTPS backends via ServersTransport)
 ```
 
-- DNS only resolves the name to loopback; Traefik routes by HTTP `Host`
-  header to the right Service via `Ingress` resources.
-- k3d "LoadBalancer" services are NOT reachable from macOS — their
-  EXTERNAL-IPs are docker-network container IPs. The `ports:` entries in
-  `cluster/k3d/*.yaml` are what publish Traefik to the Mac.
+- The **apps-cluster Traefik is the only public ingress** (`:80`/`:443` on
+  the Mac). One wildcard `*.lab` cert (private-ca) covers every host.
+- Platform services are reached by proxying to the platform cluster's own
+  Traefik over the shared docker network — Host header is preserved, so
+  platform-side Ingresses match on the full `<app>.platform.lab` name.
+- Platform Traefik is *also* still published on Mac `:8080`/`:8443` as a
+  fallback/direct path (e.g. `https://argocd.platform.lab:8443`), but the
+  canonical URLs are the edge ones.
+
+## Live URLs
+
+| URL | Service | Cluster | Backend |
+| --- | --- | --- | --- |
+| `https://hello.apps.lab` | hello-world demo | apps | HTTP |
+| `https://grafana.platform.lab` | Grafana | platform | HTTP |
+| `https://argocd.platform.lab` | Argo CD UI | platform | HTTPS (self-signed) |
+| `https://vault.platform.lab` | Vault UI/API | platform | HTTPS (private-ca) |
 
 ## Port map
 
-| Cluster  | Host port | For                          |
-| -------- | --------- | ---------------------------- |
-| apps     | 80, 443   | application UIs (`*.lab`)    |
-| platform | 8080, 8443| platform UIs (`*.lab:8080`)  |
+| Cluster  | Host ports | Role |
+| -------- | ---------- | ---- |
+| apps     | 80, 443    | the edge — all `*.lab` traffic |
+| platform | 8080, 8443 | direct/fallback access only |
 
-Platform services carry `:8080` because only one process can own `:80`.
-Swap the port blocks in the two cluster YAMLs if you'd rather flip it.
+`ports:` is only read at cluster creation — see `docs/runbook.md` for
+recreates.
 
 ## One-time DNS setup (dnsmasq wildcard)
 
@@ -46,81 +62,108 @@ echo "nameserver 127.0.0.1" | sudo tee /etc/resolver/lab
 sudo brew services start dnsmasq   # root required: binds privileged :53
 ```
 
-Verify: `dscacheutil -q host -a name hello.lab` → `ip_address: 127.0.0.1`
-(`dig` bypasses `/etc/resolver` — it reads `/etc/resolv.conf` directly, so
-`dig @127.0.0.1 hello.lab` tests dnsmasq but `dig hello.lab` tests nothing).
-Every `*.lab` name now resolves; no per-host entries needed.
+Verify: `dscacheutil -q host -a name hello.apps.lab` → `ip_address: 127.0.0.1`
+(`dig` bypasses `/etc/resolver` — it reads `/etc/resolv.conf` directly).
+Every `*.lab` name resolves; no per-host entries needed.
 
 > `.local` was avoided deliberately: macOS/Bonjour owns it for mDNS and it
-> conflicts with dnsmasq. `lab` is clean. The cert-manager `*.local` plan in
-> the roadmap should move to `*.lab` (or another non-mDNS TLD) for the same
-> reason.
+> conflicts with dnsmasq.
 
-## Applying the port mappings
+## The wildcard cert (`wildcard-lab-tls`)
 
-`ports:` is only read at cluster creation — the clusters must be recreated:
+- Issued by `private-ca` on the **platform** cluster
+  (`platform-gitops/argocd/wildcard-lab-cert.yaml`, synced by gitops-root
+  into the `argocd` namespace).
+- cert-manager does not run an issuer on the apps cluster, so the resulting
+  TLS secret is **copied by hand** to apps-cluster namespaces that serve
+  TLS ingresses: `edge` (TLSStore default cert) and each app namespace
+  with a `tls:` Ingress block (currently `hello-world`).
+- Copy command (run after the cert exists and namespaces exist):
 
 ```bash
-k3d cluster delete platform apps
-k3d cluster create --config cluster/k3d/platform.yaml
-k3d cluster create --config cluster/k3d/apps.yaml
-docker network connect k3d-platform k3d-apps-serverlb
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig create namespace argocd
-kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig apply --server-side --force-conflicts -n argocd -f bootstrap/argocd/install.yaml
+for ns in edge hello-world; do
+  kubectl --kubeconfig ~/.kube/local-cluster-0.kubeconfig -n argocd get secret wildcard-lab-tls -o json | python3 -c "import json,sys; d=json.load(sys.stdin); d['metadata']={'name':'wildcard-lab-tls','namespace':'$ns'}; print(json.dumps(d))" | kubectl --kubeconfig ~/.kube/local-cluster-1.kubeconfig apply -f -
+done
 ```
 
-Then re-run the Argo CD bootstrap (repo credentials, `bootstrap/root-app.yaml`,
-cluster registration) per `docs/runbook.md`. Stateful data in the clusters
-(Vault Raft data, Harbor images) is lost — reseed per the runbook.
+- Renewal: cert-manager rotates the platform secret; the apps copies go
+  stale. Re-run the copy after renewals (or automate — see TODO below).
 
 ## Exposing a service
 
-Any UI reachable via Traefik needs an `Ingress` with a `host:` matching the
-name you want. Example already in the repo:
-`apps-gitops/apps/applications/hello-world/base/ingress.yaml` →
-`http://hello.lab` (apps cluster, port 80).
+### Apps-cluster service → `<app>.apps.lab`
 
-Platform-cluster services (Vault, Argo CD, Grafana, Harbor, Keycloak) need
-ingresses on the **platform** cluster — they'll be reachable at
-`http://<name>.lab:8080`.
+Add an Ingress in the app's manifests with `host: <app>.apps.lab` and a
+`tls:` block referencing `wildcard-lab-tls` (copy the secret into the app
+namespace first — see above). Example:
+`apps-gitops/apps/applications/hello-world/base/ingress.yaml`.
 
-Notes:
+### Platform-cluster service → `<app>.platform.lab`
 
-- Vault is already exposed: Ingress + `ServersTransport` in
-  `apps-gitops/apps/common-services/vault/overlays/platform/manifests/ingress.yaml`,
-  reachable at `http://vault.lab:8080/ui`.
-- `kubectl port-forward` still works and is still needed for things without
-  an Ingress (e.g. `svc/argocd-server 8080:443` until it gets one).
+Add an Ingress (plain HTTP backend) or IngressRoute (HTTPS backend) **on
+the platform cluster** with `host: <app>.platform.lab`. The edge forwards
+it automatically — nothing else needed. Examples:
+`apps-gitops/apps/common-services/{vault,monitoring}/overlays/platform/manifests/ingress.yaml`,
+`platform-gitops/argocd/ingress-argocd.yaml`.
 
-### HTTPS backends (Vault, Argo CD, anything with TLS on the pod)
+## Traefik gotchas (all cost real debugging time)
 
-Several platform services serve HTTPS themselves with private-ca certs.
-Traefik → backend then needs three things, all demonstrated by the Vault
-setup:
+- **IngressRoute `tls: {}` binds websecure ONLY.** A route with `tls` set
+  gets no plain-HTTP router, even if `web` is listed in `entryPoints`.
+  The edge hop arrives on platform Traefik's `web` (:80), so TLS-backend
+  services need TWO IngressRoutes — see `argocd-web` vs `argocd` in
+  `platform-gitops/argocd/ingress-argocd.yaml`.
+- **`service.*` annotations go on the Service, not the Ingress** — the
+  kubernetesingress provider ignores them on Ingress. Helm-managed
+  services get them via chart values.
+- **ServersTransport references differ by provider**: IngressRoute
+  (same namespace) → plain name (`argocd-tls-transport`); Service
+  annotations → namespace-qualified (`vault-vault-tls-transport@kubernetescrd`).
+  Any `@kubernetescrd` suffix on an IngressRoute ref is parsed as a
+  cross-namespace `ns-name@` ref and rejected.
+- **rootCAs secrets need `ca.crt` or `tls.ca`** — `tls.crt` alone is not
+  accepted as a trust anchor.
+- **EndpointSlice/Endpoints port names must match the Service port
+  name** or Traefik finds no route (503). And **Argo CD excludes
+  Endpoints/EndpointSlice from management** (`argocd-cm`
+  `resource.exclusions`) — that's why the edge uses a proxy pod instead
+  of manual endpoints.
+- **`dig` ignores /etc/resolver** — verify DNS with `dscacheutil` or curl.
 
-1. Scheme: Traefik auto-detects `https` when the **Service port is named
-   `https`**; otherwise set the `service.serversscheme` annotation.
-2. `service.*` annotations must live on the **Service**, not the Ingress —
-   the kubernetesingress provider ignores them on Ingress. If the Service is
-   Helm-managed (Vault), set them via chart values
-   (`server.service.annotations`); otherwise annotate the Service manifest.
-3. Backend cert verification: private-ca certs aren't in Traefik's trust
-   store and have no IP SANs, so add a `ServersTransport` CRD
-   (`serverName: <cert-SAN>`, `rootCAs: [{secret: <secret-with-ca.crt>}]`)
-   and reference it from the Service annotation as
-   `traefik.ingress.kubernetes.io/service.serverstransport:
-   <namespace>-<name>@kubernetescrd` — the reference MUST be
-   namespace-qualified (`vault-vault-tls-transport@kubernetescrd`) or
-   Traefik logs "servers transport not found".
+## HTTPS backends (Vault, Argo CD)
 
-Argo CD's own UI (`argocd-server`, TLS :443 backend, cert for
-`argocd-server.argocd.svc`) is the next candidate — same pattern, pointing
-`serverName`/`rootCAs` at its serving cert.
+Several platform services serve HTTPS themselves. Traefik → backend needs:
 
-## HTTPS (later)
+1. Scheme: auto-detected when the **Service port is named `https`**;
+   otherwise the `service.serversscheme` annotation.
+2. `service.*` annotations on the **Service** (see above).
+3. A `ServersTransport` CRD with `serverName` (must match a cert SAN) +
+   `rootCAs` pointing at a secret with `ca.crt`.
 
-Publish is already in place for :443/:8443. When cert-manager issues `*.lab`
-certs (see roadmap — update `*.local` → `*.lab`), add
-`cert-manager.io/cluster-issuer` annotations to the Ingresses and Traefik
-serves TLS automatically. Browsers will warn until then; HTTP on :80/:8080
-needs no certs.
+## The edge hop (`*.platform.lab` forwarding)
+
+`apps-gitops/apps/common-services/edge/overlays/apps/`:
+
+- `ingressroute.yaml` — TLSStore `default` (wildcard cert) + IngressRoute
+  matching `^[a-z0-9-]+\.platform\.lab$` → Service `platform-traefik:80`.
+- `platform-traefik.yaml` — `socat` proxy Deployment → `172.19.0.3:80`
+  (platform Traefik's docker-network LB IP) + selector Service.
+
+The proxy target IP is assigned by docker at cluster creation — if the
+platform cluster is recreated, update `TCP:172.19.0.3:80` in the
+Deployment args (also noted in `docs/runbook.md`).
+
+## TODO: externally-managed secrets
+
+Several Secrets in this setup are created or copied by hand and will need
+to be replaced with an external secrets mechanism (External Secrets
+Operator or Vault injection) before this is production-shaped:
+
+- `wildcard-lab-tls` — wildcard `*.lab` cert, issued on platform and copied
+  to apps-cluster namespaces (`edge`, `hello-world`, ...)
+- `grafana-admin` — Grafana admin credentials (monitoring ns)
+- `root-ca` — private CA cert+key in the platform `cert-manager` ns
+  (issuer secret; currently manual, never in git)
+- `argocd-server-ca` — embedded in `argocd/ingress-argocd.yaml` as
+  `stringData`; fine for a self-signed lab cert, but the pattern should
+  not spread
